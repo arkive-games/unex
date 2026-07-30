@@ -8,11 +8,19 @@ namespace Unex.Tests;
 public class DotsFileTests
 {
     const int HeaderSize = 152;
-    const int NodeSize = 72;
+    const int RootNodeSize = 72;   // V Rising's world node
+    const int ChildNodeSize = 80;  // 72 of header plus an 8-byte tail
+    const int NodesSize = RootNodeSize + 2 * ChildNodeSize;
 
+    /// <summary>
+    /// Writes one node record. Field offsets, the self-declared record <paramref name="size"/>,
+    /// the node-section-relative <paramref name="nextSiblingOffset"/> and the absolute
+    /// <paramref name="dataOffset"/> all mirror the real bytes of
+    /// <c>018be26374d7ad94d99c57e637f5cc42.0.entities</c>.
+    /// </summary>
     static void WriteNode(
         byte[] buffer, int at, ulong nodeTypeHash, int size, int nextSiblingOffset,
-        int childrenCount, long metadataOffset, int metadataSize, long dataOffset, long dataSize)
+        int childrenCount, long metadataOffset, long metadataSize, long dataOffset, long dataSize)
     {
         var span = buffer.AsSpan(at);
         BinaryPrimitives.WriteUInt64LittleEndian(span[0..], nodeTypeHash);
@@ -21,23 +29,28 @@ public class DotsFileTests
         BinaryPrimitives.WriteInt32LittleEndian(span[24..], size);
         BinaryPrimitives.WriteInt32LittleEndian(span[28..], nextSiblingOffset);
         BinaryPrimitives.WriteInt32LittleEndian(span[32..], childrenCount);
-        BinaryPrimitives.WriteInt64LittleEndian(span[36..], metadataOffset);
-        BinaryPrimitives.WriteInt32LittleEndian(span[44..], metadataSize);
-        BinaryPrimitives.WriteInt64LittleEndian(span[48..], dataOffset);
-        BinaryPrimitives.WriteInt64LittleEndian(span[56..], dataSize);
-        // 56 + 8 = 64 used; bytes 64..71 are the record's tail padding to 72
+        BinaryPrimitives.WriteInt32LittleEndian(span[36..], 0);                     // padding
+        BinaryPrimitives.WriteInt64LittleEndian(span[40..], metadataOffset);
+        BinaryPrimitives.WriteInt64LittleEndian(span[48..], metadataSize);
+        BinaryPrimitives.WriteInt64LittleEndian(span[56..], dataOffset);
+        BinaryPrimitives.WriteInt64LittleEndian(span[64..], dataSize);
+        // 64 + 8 = 72 of header; an 80-byte record carries 8 more bytes of tail
     }
 
     /// <summary>
     /// Root with two children, node section placed at the END of the file (as Unity does).
     /// Data section: 3,496 bytes of archetype payload + 128 bytes of chunk payload.
+    /// The root is 72 bytes and each child 80, so a parser using a fixed stride misreads the
+    /// second child - exactly the failure mode the real game file exposes.
     /// </summary>
     static byte[] BuildFile(string magic = "DOTSBIN!", int fileVersion = 77)
     {
-        var nodes = new byte[3 * NodeSize];
-        WriteNode(nodes, 0, 0x1111, 3 * NodeSize, 3 * NodeSize, 2, 0, 0, 0, 0);
-        WriteNode(nodes, NodeSize, 0x2222, NodeSize, NodeSize, 0, 0, 0, 0, 3496);
-        WriteNode(nodes, 2 * NodeSize, 0x3333, NodeSize, NodeSize, 0, 0, 0, 3496, 128);
+        var nodes = new byte[NodesSize];
+        WriteNode(nodes, 0, 0x1111, RootNodeSize, -1, 2, -1, 0, -1, 0);
+        WriteNode(nodes, RootNodeSize, 0x2222, ChildNodeSize, RootNodeSize + ChildNodeSize, 0,
+            -1, 0, HeaderSize, 3496);
+        WriteNode(nodes, RootNodeSize + ChildNodeSize, 0x3333, ChildNodeSize, -1, 0,
+            -1, 0, HeaderSize + 3496, 128);
 
         var data = new byte[3496 + 128];
         for (var i = 0; i < data.Length; i++) data[i] = (byte)(i & 0xFF);
@@ -76,7 +89,7 @@ public class DotsFileTests
         Assert.Equal(0xAABBCCDDUL, header.FileId.Lo);
         Assert.Equal(0x11223344UL, header.FileId.Hi);
         Assert.Equal(152 + 3624, header.NodesSectionOffset);
-        Assert.Equal(216, header.NodesSectionSize);
+        Assert.Equal(NodesSize, header.NodesSectionSize);
         Assert.Equal(152, header.DataSectionOffset);
         Assert.Equal(3624, header.DataSectionSize);
     }
@@ -89,12 +102,16 @@ public class DotsFileTests
         Assert.Single(parsed.Roots);
         var root = parsed.Roots[0];
         Assert.Equal(0x1111UL, root.NodeTypeHash);
+        Assert.Equal(RootNodeSize, root.Size);
         Assert.Equal(2, root.ChildrenCount);
         Assert.Equal(2, root.Children.Count);
         Assert.Equal(0x2222UL, root.Children[0].NodeTypeHash);
+        Assert.Equal(ChildNodeSize, root.Children[0].Size);
         Assert.Equal(3496, root.Children[0].DataSize);
+        // the second child is only found at the right place if the stride came from Size
         Assert.Equal(0x3333UL, root.Children[1].NodeTypeHash);
-        Assert.Equal(3496, root.Children[1].DataStartingOffset);
+        Assert.Equal(ChildNodeSize, root.Children[1].Size);
+        Assert.Equal(152 + 3496, root.Children[1].DataStartingOffset); // absolute file offset
         Assert.Equal(128, root.Children[1].DataSize);
     }
 
