@@ -188,7 +188,8 @@ public static class ExportRunner
                 {
                     var baseField = am.GetBaseField(inst, info)
                         ?? throw new UnexException("no type template");
-                    var json = FieldJson.ToJson(baseField)?.ToJsonString() ?? "null";
+                    var json = FieldJson.ToJson(baseField)
+                        ?.ToJsonString(FieldJson.SerializerOptions) ?? "null";
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(absolute))!);
                     File.WriteAllText(absolute, json);
                     packages++;

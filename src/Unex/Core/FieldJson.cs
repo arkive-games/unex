@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using AssetsTools.NET;
 
 namespace Unex.Core;
@@ -6,6 +8,26 @@ namespace Unex.Core;
 /// <summary>Recursive AssetTypeValueField -> JsonNode. No I/O; pure shape translation.</summary>
 public static class FieldJson
 {
+    /// <summary>
+    /// The options every field-tree writer must use. Unity data legitimately contains
+    /// non-finite floats - a Mesh whose bounds are +/-Infinity is normal - and
+    /// System.Text.Json refuses to write those by default, throwing
+    /// <c>ArgumentException</c> mid-object. <c>AllowNamedFloatingPointLiterals</c> emits them
+    /// as the JSON strings "Infinity", "-Infinity" and "NaN" instead. Both the preview path
+    /// and the export path share these so the two agree byte for byte apart from indentation.
+    /// </summary>
+    public static readonly JsonSerializerOptions SerializerOptions = new()
+    {
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
+    /// <summary><see cref="SerializerOptions"/> with indentation, for human-facing output.</summary>
+    public static readonly JsonSerializerOptions IndentedSerializerOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
     public static JsonNode? ToJson(AssetTypeValueField field)
     {
         var valueType = field.Value?.ValueType ?? AssetValueType.None;

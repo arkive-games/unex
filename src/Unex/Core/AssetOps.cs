@@ -7,7 +7,8 @@ namespace Unex.Core;
 
 public static class AssetOps
 {
-    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    // Shared with the export path so preview and export agree, including on non-finite floats.
+    static readonly JsonSerializerOptions Indented = FieldJson.IndentedSerializerOptions;
 
     /// <summary>
     /// VFS path -> VfsEntry. Walks only the container named in the path (segment 2), so this
