@@ -28,6 +28,8 @@ public static class Program
         root.Subcommands.Add(BuildPreviewCommand());
         root.Subcommands.Add(BuildPreviewTextureCommand());
         root.Subcommands.Add(BuildExportCommand());
+        root.Subcommands.Add(BuildServeCommand());
+        root.Subcommands.Add(BuildMcpCommand());
         return root.Parse(args).Invoke();
     }
 
@@ -195,6 +197,35 @@ public static class Program
             }
             return 0; // partial failures are normal for a full tree; doctor is the health gate
         }));
+        return command;
+    }
+
+    static Command BuildServeCommand()
+    {
+        var command = new Command("serve",
+            "JSON-lines request/response server on stdin/stdout (all profiles, lazy mounts)");
+        command.SetAction(parse => Run(() =>
+            new Serve.ServeLoop(ProfilesConfig.Resolve(parse.GetValue(ConfigOption)))
+                .Run(Console.In, Console.Out)));
+        return command;
+    }
+
+    static Command BuildMcpCommand()
+    {
+        var command = new Command("mcp",
+            "MCP stdio server exposing list/search/preview/export tools for all profiles");
+        command.SetAction((parse, cancellationToken) =>
+        {
+            try
+            {
+                return Mcp.McpHost.RunAsync(ProfilesConfig.Resolve(parse.GetValue(ConfigOption)));
+            }
+            catch (UnexException e)
+            {
+                Console.Error.WriteLine($"error: {e.Message}");
+                return Task.FromResult(1);
+            }
+        });
         return command;
     }
 }
