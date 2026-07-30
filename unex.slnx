@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Unex/Unex.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Unex.Tests/Unex.Tests.csproj" />
+  </Folder>
+</Solution>

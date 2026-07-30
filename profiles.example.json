@@ -1,0 +1,21 @@
+{
+  "profiles": {
+    "vrising": {
+      "dataDir": "D:/SteamLibrary/steamapps/common/VRising/VRising_Data",
+      "bundleRoots": ["StreamingAssets/ContentArchives"],
+      "serializedFiles": [
+        "resources.assets",
+        "sharedassets0.assets",
+        "sharedassets1.assets",
+        "globalgamemanagers",
+        "globalgamemanagers.assets"
+      ],
+      "entityScenesDir": "StreamingAssets/EntityScenes",
+      "unityVersion": null,
+      "classDatabase": null,
+      "prefabNames": null,
+      "outputDir": "D:/SteamLibrary/steamapps/common/VRising/Exports",
+      "exportRoots": ["bundles", "serialized", "entities"]
+    }
+  }
+}
