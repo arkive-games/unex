@@ -25,6 +25,7 @@ public static class Program
         root.Subcommands.Add(BuildListCommand());
         root.Subcommands.Add(BuildSearchCommand());
         root.Subcommands.Add(BuildPreviewCommand());
+        root.Subcommands.Add(BuildPreviewTextureCommand());
         return root.Parse(args).Invoke();
     }
 
@@ -116,6 +117,29 @@ public static class Program
             var provider = providers.Get(parse.GetValue(ProfileOption)!);
             var entry = AssetOps.Resolve(provider, parse.GetValue(assetArg)!, Warn);
             Console.WriteLine(AssetOps.Preview(provider, entry, parse.GetValue(maxBytesOption)));
+            return 0;
+        }));
+        return command;
+    }
+
+    static Command BuildPreviewTextureCommand()
+    {
+        var assetArg = new Argument<string>("asset") { Description = "VFS path of a Texture2D/Sprite/Cubemap" };
+        var outOption = new Option<string>("--out") { Description = "PNG output file path", Required = true };
+        var command = new Command("preview-texture", "Decode one texture to a PNG file");
+        command.Options.Add(ProfileOption);
+        command.Options.Add(outOption);
+        command.Arguments.Add(assetArg);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            using var providers = new ProviderManager(config);
+            var provider = providers.Get(parse.GetValue(ProfileOption)!);
+            var entry = AssetOps.Resolve(provider, parse.GetValue(assetArg)!, Warn);
+            var info = TextureExport.SavePng(provider, entry, parse.GetValue(outOption)!);
+            Console.WriteLine(
+                $"{info.Name}  {info.Width}x{info.Height}  {info.Format}  " +
+                $"raw={info.RawBytes:N0}  png={info.PngBytes:N0}  -> {info.OutPath}");
             return 0;
         }));
         return command;
