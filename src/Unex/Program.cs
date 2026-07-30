@@ -26,6 +26,7 @@ public static class Program
         root.Subcommands.Add(BuildSearchCommand());
         root.Subcommands.Add(BuildPreviewCommand());
         root.Subcommands.Add(BuildPreviewTextureCommand());
+        root.Subcommands.Add(BuildExportCommand());
         return root.Parse(args).Invoke();
     }
 
@@ -141,6 +142,38 @@ public static class Program
                 $"{info.Name}  {info.Width}x{info.Height}  {info.Format}  " +
                 $"raw={info.RawBytes:N0}  png={info.PngBytes:N0}  -> {info.OutPath}");
             return 0;
+        }));
+        return command;
+    }
+
+    static Command BuildExportCommand()
+    {
+        var onlyOption = new Option<string[]>("--only")
+        {
+            Description = "Export only these VFS prefixes (default: the profile's exportRoots)",
+            AllowMultipleArgumentsPerToken = true,
+        };
+        var command = new Command("export", "Batch export to the profile's outputDir");
+        command.Options.Add(ProfileOption);
+        command.Options.Add(onlyOption);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            using var providers = new ProviderManager(config);
+            var provider = providers.Get(parse.GetValue(ProfileOption)!);
+            var summary = ExportRunner.Run(provider, parse.GetValue(onlyOption), Warn);
+            Console.WriteLine(
+                $"exported: {summary.Packages} packages, {summary.Textures} textures, " +
+                $"{summary.RawFiles} raw files ({summary.Skipped} unnamed/filtered skipped) " +
+                $"-> {provider.Profile.OutputDir}");
+            if (summary.Errors.Count > 0)
+            {
+                Console.Error.WriteLine($"{summary.Errors.Count} objects failed:");
+                foreach (var error in summary.Errors.Take(20)) Console.Error.WriteLine($"  {error}");
+                if (summary.Errors.Count > 20)
+                    Console.Error.WriteLine($"  ... and {summary.Errors.Count - 20} more");
+            }
+            return 0; // partial failures are normal for a full tree; doctor is the health gate
         }));
         return command;
     }
