@@ -28,6 +28,7 @@ public static class Program
         root.Subcommands.Add(BuildPreviewCommand());
         root.Subcommands.Add(BuildPreviewTextureCommand());
         root.Subcommands.Add(BuildExportCommand());
+        root.Subcommands.Add(BuildCoverageCommand());
         root.Subcommands.Add(BuildServeCommand());
         root.Subcommands.Add(BuildMcpCommand());
         return root.Parse(args).Invoke();
@@ -207,6 +208,67 @@ public static class Program
         command.SetAction(parse => Run(() =>
             new Serve.ServeLoop(ProfilesConfig.Resolve(parse.GetValue(ConfigOption)))
                 .Run(Console.In, Console.Out)));
+        return command;
+    }
+
+    static Command BuildCoverageCommand()
+    {
+        var fileOption = new Option<string?>("--file")
+        {
+            Description = "Report on a single .entities file name instead of the whole directory",
+        };
+        var command = new Command("coverage",
+            "Survey DOTS .entities files and write _coverage.json (tier 1: structure only)");
+        command.Options.Add(ProfileOption);
+        command.Options.Add(fileOption);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            var profile = config.Get(parse.GetValue(ProfileOption)!);
+            var scenesDir = profile.ResolvedEntityScenesDir
+                ?? throw new UnexException("profile has no entityScenesDir set.");
+
+            var single = parse.GetValue(fileOption);
+            if (single is not null)
+            {
+                var path = Path.Combine(scenesDir, single);
+                if (!File.Exists(path)) throw new UnexException($"not found: {path}");
+                var bytes = File.ReadAllBytes(path);
+                var contents = Dots.DotsFile.Parse(bytes, single);
+                var table = Dots.ArchetypeTable.Read(
+                    Dots.DotsFile.NodeData(bytes, contents.Header, contents.Roots[0].Children[0]), single);
+                Console.WriteLine(
+                    $"{single}: fileVersion={contents.Header.FileVersion} " +
+                    $"types={table.TypeHashes.Length} archetypes={table.Archetypes.Count} " +
+                    $"entities={table.TotalEntities} " +
+                    $"archetypeBytes={table.BytesConsumed}/{table.BytesAvailable}");
+                return 0;
+            }
+
+            var summary = Dots.CoverageReport.Run(scenesDir, Warn);
+            var headers = Directory
+                .EnumerateFiles(scenesDir, "*.entityheader", SearchOption.AllDirectories)
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .Select(Dots.EntityHeaderFile.ParseFile)
+                .ToList();
+
+            var outPath = Path.Combine(profile.OutputDir, "EntityScenes", "_coverage.json");
+            Dots.CoverageReport.Write(summary, outPath, headers);
+
+            Console.WriteLine(
+                $"coverage: {summary.FilesParsed}/{summary.FilesSeen} .entities parsed, " +
+                $"{summary.DistinctTypeHashes} distinct type hashes " +
+                $"({summary.TypeHashesBoundToNames} bound to names), " +
+                $"{summary.TotalArchetypes} archetypes, {summary.TotalEntities} entities, " +
+                $"{headers.Count} subscene headers -> {outPath}");
+            if (summary.FilesSkipped > 0)
+            {
+                Console.Error.WriteLine($"{summary.FilesSkipped} file(s) skipped:");
+                foreach (var (reason, count) in summary.SkipReasons.OrderByDescending(k => k.Value).Take(10))
+                    Console.Error.WriteLine($"  {count,5}x {reason}");
+            }
+            return 0;
+        }));
         return command;
     }
 
