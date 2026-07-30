@@ -22,6 +22,7 @@ public static class Program
     {
         var root = new RootCommand("unex - Unity asset export and exploration tool");
         root.Options.Add(ConfigOption);
+        root.Subcommands.Add(BuildDoctorCommand());
         root.Subcommands.Add(BuildListCommand());
         root.Subcommands.Add(BuildSearchCommand());
         root.Subcommands.Add(BuildPreviewCommand());
@@ -42,6 +43,25 @@ public static class Program
     }
 
     static void Warn(string message) => Console.Error.WriteLine($"unex: {message}");
+
+    static Command BuildDoctorCommand()
+    {
+        var quickOption = new Option<bool>("--quick")
+        {
+            Description = "Sample 200 bundles instead of all of them (skips the count assertions)",
+        };
+        var command = new Command("doctor", "Verify a profile against the measured Phase 0 facts");
+        command.Options.Add(ProfileOption);
+        command.Options.Add(quickOption);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            using var providers = new ProviderManager(config);
+            var provider = providers.Get(parse.GetValue(ProfileOption)!);
+            return Doctor.Run(provider, parse.GetValue(quickOption), Console.Out);
+        }));
+        return command;
+    }
 
     static Command BuildListCommand()
     {
