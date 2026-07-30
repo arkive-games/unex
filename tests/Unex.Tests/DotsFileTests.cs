@@ -1,0 +1,137 @@
+using System.Buffers.Binary;
+using System.Text;
+using Unex.Dots;
+using Xunit;
+
+namespace Unex.Tests;
+
+public class DotsFileTests
+{
+    const int HeaderSize = 152;
+    const int NodeSize = 72;
+
+    static void WriteNode(
+        byte[] buffer, int at, ulong nodeTypeHash, int size, int nextSiblingOffset,
+        int childrenCount, long metadataOffset, int metadataSize, long dataOffset, long dataSize)
+    {
+        var span = buffer.AsSpan(at);
+        BinaryPrimitives.WriteUInt64LittleEndian(span[0..], nodeTypeHash);
+        BinaryPrimitives.WriteUInt64LittleEndian(span[8..], 0xF00DUL + (ulong)at);  // Id.Lo
+        BinaryPrimitives.WriteUInt64LittleEndian(span[16..], 0xBEEFUL);             // Id.Hi
+        BinaryPrimitives.WriteInt32LittleEndian(span[24..], size);
+        BinaryPrimitives.WriteInt32LittleEndian(span[28..], nextSiblingOffset);
+        BinaryPrimitives.WriteInt32LittleEndian(span[32..], childrenCount);
+        BinaryPrimitives.WriteInt64LittleEndian(span[36..], metadataOffset);
+        BinaryPrimitives.WriteInt32LittleEndian(span[44..], metadataSize);
+        BinaryPrimitives.WriteInt64LittleEndian(span[48..], dataOffset);
+        BinaryPrimitives.WriteInt64LittleEndian(span[56..], dataSize);
+        // 56 + 8 = 64 used; bytes 64..71 are the record's tail padding to 72
+    }
+
+    /// <summary>
+    /// Root with two children, node section placed at the END of the file (as Unity does).
+    /// Data section: 3,496 bytes of archetype payload + 128 bytes of chunk payload.
+    /// </summary>
+    static byte[] BuildFile(string magic = "DOTSBIN!", int fileVersion = 77)
+    {
+        var nodes = new byte[3 * NodeSize];
+        WriteNode(nodes, 0, 0x1111, 3 * NodeSize, 3 * NodeSize, 2, 0, 0, 0, 0);
+        WriteNode(nodes, NodeSize, 0x2222, NodeSize, NodeSize, 0, 0, 0, 0, 3496);
+        WriteNode(nodes, 2 * NodeSize, 0x3333, NodeSize, NodeSize, 0, 0, 0, 3496, 128);
+
+        var data = new byte[3496 + 128];
+        for (var i = 0; i < data.Length; i++) data[i] = (byte)(i & 0xFF);
+
+        var file = new byte[HeaderSize + data.Length + nodes.Length];
+        var span = file.AsSpan();
+        Encoding.ASCII.GetBytes(magic).CopyTo(span[0..8]);
+        BinaryPrimitives.WriteInt32LittleEndian(span[8..], fileVersion);
+        BinaryPrimitives.WriteInt32LittleEndian(span[12..], HeaderSize);
+        BinaryPrimitives.WriteUInt64LittleEndian(span[16..], 0xAABBCCDDUL);   // FileId.Lo
+        BinaryPrimitives.WriteUInt64LittleEndian(span[24..], 0x11223344UL);   // FileId.Hi
+        BinaryPrimitives.WriteUInt16LittleEndian(span[32..], 16);             // FixedString64Bytes len
+        Encoding.UTF8.GetBytes("EntityBinaryFile").CopyTo(span[34..]);
+        BinaryPrimitives.WriteInt32LittleEndian(span[96..], 1);               // FirstLevelNodesCount
+        BinaryPrimitives.WriteInt64LittleEndian(span[104..], HeaderSize + data.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(span[112..], nodes.Length);
+        BinaryPrimitives.WriteInt64LittleEndian(span[120..], HeaderSize);     // metadata section
+        BinaryPrimitives.WriteInt32LittleEndian(span[128..], 0);
+        BinaryPrimitives.WriteInt64LittleEndian(span[136..], HeaderSize);     // data section
+        BinaryPrimitives.WriteInt64LittleEndian(span[144..], data.Length);
+        data.CopyTo(span[HeaderSize..]);
+        nodes.CopyTo(span[(HeaderSize + data.Length)..]);
+        return file;
+    }
+
+    [Fact]
+    public void Header_fields_are_read_from_the_documented_offsets()
+    {
+        var parsed = DotsFile.Parse(BuildFile(), "synthetic.entities");
+        var header = parsed.Header;
+
+        Assert.Equal(77, header.FileVersion);
+        Assert.Equal(152, header.HeaderSize);
+        Assert.Equal("EntityBinaryFile", header.FileType);
+        Assert.Equal(1, header.FirstLevelNodesCount);
+        Assert.Equal(0xAABBCCDDUL, header.FileId.Lo);
+        Assert.Equal(0x11223344UL, header.FileId.Hi);
+        Assert.Equal(152 + 3624, header.NodesSectionOffset);
+        Assert.Equal(216, header.NodesSectionSize);
+        Assert.Equal(152, header.DataSectionOffset);
+        Assert.Equal(3624, header.DataSectionSize);
+    }
+
+    [Fact]
+    public void The_node_tree_is_walked_from_the_end_of_the_file()
+    {
+        var parsed = DotsFile.Parse(BuildFile(), "synthetic.entities");
+
+        Assert.Single(parsed.Roots);
+        var root = parsed.Roots[0];
+        Assert.Equal(0x1111UL, root.NodeTypeHash);
+        Assert.Equal(2, root.ChildrenCount);
+        Assert.Equal(2, root.Children.Count);
+        Assert.Equal(0x2222UL, root.Children[0].NodeTypeHash);
+        Assert.Equal(3496, root.Children[0].DataSize);
+        Assert.Equal(0x3333UL, root.Children[1].NodeTypeHash);
+        Assert.Equal(3496, root.Children[1].DataStartingOffset);
+        Assert.Equal(128, root.Children[1].DataSize);
+    }
+
+    [Fact]
+    public void Node_payloads_are_sliced_out_of_the_data_section()
+    {
+        var bytes = BuildFile();
+        var parsed = DotsFile.Parse(bytes, "synthetic.entities");
+        var archetypes = parsed.Roots[0].Children[0];
+
+        var payload = DotsFile.NodeData(bytes, parsed.Header, archetypes);
+        Assert.Equal(3496, payload.Length);
+        Assert.Equal(0, payload[0]);
+        Assert.Equal(1, payload[1]);
+    }
+
+    [Fact]
+    public void Bad_magic_is_rejected()
+    {
+        var ex = Assert.Throws<UnexException>(
+            () => DotsFile.Parse(BuildFile(magic: "NOTDOTS!"), "synthetic.entities"));
+        Assert.Contains("DOTSBIN!", ex.Message);
+    }
+
+    [Fact]
+    public void An_unsupported_file_version_is_rejected_by_number()
+    {
+        var ex = Assert.Throws<UnexException>(
+            () => DotsFile.Parse(BuildFile(fileVersion: 78), "synthetic.entities"));
+        Assert.Contains("78", ex.Message);
+        Assert.Contains("77", ex.Message);
+    }
+
+    [Fact]
+    public void A_truncated_file_is_rejected_rather_than_read_out_of_bounds()
+    {
+        var truncated = BuildFile()[..100];
+        Assert.Throws<UnexException>(() => DotsFile.Parse(truncated, "synthetic.entities"));
+    }
+}
