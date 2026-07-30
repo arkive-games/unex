@@ -1,20 +1,98 @@
 using System.CommandLine;
+using Unex.Config;
+using Unex.Core;
 
 namespace Unex;
 
 public static class Program
 {
+    static readonly Option<string?> ConfigOption = new("--config")
+    {
+        Description = "Path to profiles.json (default: UNEX_PROFILES env, ./profiles.json, exe dir)",
+        Recursive = true,
+    };
+
+    static readonly Option<string> ProfileOption = new("--profile")
+    {
+        Description = "Game profile name from profiles.json",
+        Required = true,
+    };
+
     public static int Main(string[] args)
     {
         var root = new RootCommand("unex - Unity asset export and exploration tool");
-        try
+        root.Options.Add(ConfigOption);
+        root.Subcommands.Add(BuildListCommand());
+        root.Subcommands.Add(BuildSearchCommand());
+        return root.Parse(args).Invoke();
+    }
+
+    static int Run(Func<int> action)
+    {
+        try { return action(); }
+        catch (UnexException e) { Console.Error.WriteLine($"error: {e.Message}"); return 1; }
+        catch (Exception e)
         {
-            return root.Parse(args).Invoke();
-        }
-        catch (UnexException ex)
-        {
-            Console.Error.WriteLine($"error: {ex.Message}");
+            Console.Error.WriteLine($"unexpected error: {e.GetType().Name}: {e.Message}");
             return 1;
         }
+    }
+
+    static void Warn(string message) => Console.Error.WriteLine($"unex: {message}");
+
+    static Command BuildListCommand()
+    {
+        var pathArg = new Argument<string>("path")
+        {
+            Description = "VFS directory ('' = root)",
+            DefaultValueFactory = _ => "",
+        };
+        var command = new Command("list", "List children of a VFS directory");
+        command.Options.Add(ProfileOption);
+        command.Arguments.Add(pathArg);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            using var providers = new ProviderManager(config);
+            var provider = providers.Get(parse.GetValue(ProfileOption)!);
+            var index = UnityVfs.Index(provider, Warn);
+            foreach (var child in VfsQuery.ListDir(index, parse.GetValue(pathArg)!).Order(StringComparer.Ordinal))
+                Console.WriteLine(child);
+            return 0;
+        }));
+        return command;
+    }
+
+    static Command BuildSearchCommand()
+    {
+        var patternArg = new Argument<string>("pattern")
+        {
+            Description = "Substring (default) or regex with --regex",
+        };
+        var regexOption = new Option<bool>("--regex") { Description = "Treat pattern as a regex" };
+        var limitOption = new Option<int>("--limit")
+        {
+            Description = "Max results to print",
+            DefaultValueFactory = _ => 200,
+        };
+        var command = new Command("search", "Search all VFS paths");
+        command.Options.Add(ProfileOption);
+        command.Options.Add(regexOption);
+        command.Options.Add(limitOption);
+        command.Arguments.Add(patternArg);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            using var providers = new ProviderManager(config);
+            var provider = providers.Get(parse.GetValue(ProfileOption)!);
+            var index = UnityVfs.Index(provider, Warn);
+            var hits = VfsQuery.Search(index, parse.GetValue(patternArg)!,
+                parse.GetValue(regexOption), parse.GetValue(limitOption)).ToList();
+            foreach (var hit in hits)
+                Console.WriteLine($"{hit.VfsPath}\t{hit.TypeName}\tpathId={hit.PathId}");
+            Console.Error.WriteLine($"({hits.Count} shown)");
+            return 0;
+        }));
+        return command;
     }
 }
