@@ -24,6 +24,7 @@ public static class Program
         root.Options.Add(ConfigOption);
         root.Subcommands.Add(BuildListCommand());
         root.Subcommands.Add(BuildSearchCommand());
+        root.Subcommands.Add(BuildPreviewCommand());
         return root.Parse(args).Invoke();
     }
 
@@ -91,6 +92,30 @@ public static class Program
             foreach (var hit in hits)
                 Console.WriteLine($"{hit.VfsPath}\t{hit.TypeName}\tpathId={hit.PathId}");
             Console.Error.WriteLine($"({hits.Count} shown)");
+            return 0;
+        }));
+        return command;
+    }
+
+    static Command BuildPreviewCommand()
+    {
+        var assetArg = new Argument<string>("asset") { Description = "VFS path of the object" };
+        var maxBytesOption = new Option<int>("--max-bytes")
+        {
+            Description = "Truncate JSON beyond this size",
+            DefaultValueFactory = _ => 200_000,
+        };
+        var command = new Command("preview", "Serialize one object's fields to JSON on stdout");
+        command.Options.Add(ProfileOption);
+        command.Options.Add(maxBytesOption);
+        command.Arguments.Add(assetArg);
+        command.SetAction(parse => Run(() =>
+        {
+            var config = ProfilesConfig.Resolve(parse.GetValue(ConfigOption));
+            using var providers = new ProviderManager(config);
+            var provider = providers.Get(parse.GetValue(ProfileOption)!);
+            var entry = AssetOps.Resolve(provider, parse.GetValue(assetArg)!, Warn);
+            Console.WriteLine(AssetOps.Preview(provider, entry, parse.GetValue(maxBytesOption)));
             return 0;
         }));
         return command;
