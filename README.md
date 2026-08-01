@@ -3,7 +3,8 @@
 A headless Unity asset exporter and explorer built on
 [AssetsTools.NET](https://github.com/nesrak1/AssetsTools.NET). One binary serves
 multiple games through named profiles. It is the Unity counterpart of
-[`uex`](https://github.com/tc-imba/uex) (Unreal / CUE4Parse) and `gdex` (Godot),
+[`uex`](https://github.com/arkive-games/uex) (Unreal / CUE4Parse) and
+[`gdex`](https://github.com/arkive-games/gdex) (Godot),
 feeding the arkive game-wiki pipeline and giving tools (and agents) programmatic
 access to Unity game data via a CLI, a JSON-lines `serve` mode, and an `mcp`
 stdio server.
