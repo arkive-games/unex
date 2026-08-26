@@ -7,6 +7,15 @@ public sealed class Profile
 {
     public string DataDir { get; set; } = "";
     public List<string> BundleRoots { get; set; } = [];
+
+    /// <summary>
+    /// File-name suffixes that mark a bundle under <see cref="BundleRoots"/>. Empty (the default)
+    /// keeps the V Rising rule of "extensionless files only". Ragnarok Online 3 names every
+    /// bundle <c>&lt;hash&gt;.bundle</c>, so it sets <c>[".bundle"]</c>; matching on the suffix
+    /// rather than the extension also lets a game's localized variants
+    /// (<c>&lt;hash&gt;.bundle.korean</c>) be opted into explicitly.
+    /// </summary>
+    public List<string> BundleSuffixes { get; set; } = [];
     public List<string> SerializedFiles { get; set; } = [];
     public string? EntityScenesDir { get; set; }
     public string? UnityVersion { get; set; }

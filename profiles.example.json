@@ -2,7 +2,9 @@
   "profiles": {
     "vrising": {
       "dataDir": "D:/SteamLibrary/steamapps/common/VRising/VRising_Data",
-      "bundleRoots": ["StreamingAssets/ContentArchives"],
+      "bundleRoots": [
+        "StreamingAssets/ContentArchives"
+      ],
       "serializedFiles": [
         "resources.assets",
         "sharedassets0.assets",
@@ -15,7 +17,35 @@
       "classDatabase": null,
       "prefabNames": null,
       "outputDir": "D:/SteamLibrary/steamapps/common/VRising/Exports",
-      "exportRoots": ["bundles", "serialized", "entities"]
+      "exportRoots": [
+        "bundles",
+        "serialized",
+        "entities"
+      ]
+    },
+    "ro3": {
+      "dataDir": "D:/bilibili Game/RagnarokOnline3/RagnarokOnline3 Game/ro3_Data",
+      "bundleRoots": [
+        "StreamingAssets/VFS"
+      ],
+      "bundleSuffixes": [
+        ".bundle"
+      ],
+      "serializedFiles": [
+        "resources.assets",
+        "sharedassets0.assets",
+        "globalgamemanagers",
+        "globalgamemanagers.assets"
+      ],
+      "entityScenesDir": null,
+      "unityVersion": "2022.3.62f3",
+      "classDatabase": null,
+      "prefabNames": null,
+      "outputDir": "E:/arkive-games/unex-out/ro3",
+      "exportRoots": [
+        "bundles",
+        "serialized"
+      ]
     }
   }
 }
