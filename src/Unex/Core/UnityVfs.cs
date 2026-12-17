@@ -36,19 +36,41 @@ public static class UnityVfs
                 yield return entry;
     }
 
+    /// <summary>
+    /// All objects reachable from one file under a bundle root. The file may be a bare bundle or
+    /// an <c>RO3V</c> container holding many, so it expands to zero or more
+    /// <see cref="BundleUnit"/>s first; a container contributes one VFS level for the sub-file id
+    /// (<c>bundles/&lt;file&gt;/&lt;subId&gt;/…</c>) because its sub-files repeat asset names.
+    /// </summary>
     public static List<VfsEntry> EnumerateBundle(
         UnityProvider p, string bundlePath, Action<string>? onError = null)
     {
         var container = Path.GetFileName(bundlePath);
-        var am = p.Manager;
         var entries = new List<VfsEntry>();
 
+        foreach (var unit in BundleSource.Units(bundlePath, onError))
+        {
+            var vfsRoot = unit.VfsSegment.Length == 0
+                ? $"bundles/{container}"
+                : $"bundles/{container}/{unit.VfsSegment}";
+            ReadUnit(p, unit, vfsRoot, container, entries, onError);
+        }
+
+        return entries;
+    }
+
+    static void ReadUnit(
+        UnityProvider p, BundleUnit unit, string vfsRoot, string container,
+        List<VfsEntry> entries, Action<string>? onError)
+    {
+        var am = p.Manager;
+
         BundleFileInstance bundle;
-        try { bundle = am.LoadBundleFile(bundlePath, true); }
+        try { bundle = am.LoadBundleFile(unit.Open(), unit.Label, true); }
         catch (Exception ex)
         {
-            onError?.Invoke($"{container}: LOAD {ex.GetType().Name}: {ex.Message}");
-            return entries;
+            onError?.Invoke($"{unit.Label}: LOAD {ex.GetType().Name}: {ex.Message}");
+            return;
         }
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -62,19 +84,17 @@ public static class UnityVfs
                 try { inst = am.LoadAssetsFileFromBundle(bundle, i, false); }
                 catch (Exception ex)
                 {
-                    onError?.Invoke($"{container}[{i}]: SUB {ex.GetType().Name}: {ex.Message}");
+                    onError?.Invoke($"{unit.Label}[{i}]: SUB {ex.GetType().Name}: {ex.Message}");
                     continue;
                 }
-                ReadObjects(am, inst, $"bundles/{container}", container, used, entries, onError);
+                ReadObjects(am, inst, vfsRoot, container, used, entries, onError);
             }
         }
         catch (Exception ex)
         {
-            onError?.Invoke($"{container}: WALK {ex.GetType().Name}: {ex.Message}");
+            onError?.Invoke($"{unit.Label}: WALK {ex.GetType().Name}: {ex.Message}");
         }
         finally { am.UnloadBundleFile(bundle); am.UnloadAllAssetsFiles(true); }
-
-        return entries;
     }
 
     public static List<VfsEntry> EnumerateSerialized(

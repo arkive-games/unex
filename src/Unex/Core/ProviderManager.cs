@@ -49,12 +49,16 @@ public sealed class ProviderManager(ProfilesConfig config) : IDisposable
     }
 
     /// <summary>
-    /// Every bundle under the profile's bundleRoots. V Rising's bundles are
+    /// Every candidate bundle file under the profile's bundleRoots. V Rising's bundles are
     /// <b>extensionless</b>, and <c>archive_dependencies.txt</c> / <c>.bin</c> are manifests,
     /// not bundles - they must be skipped by name, never by a failed load attempt (spec §3.9).
+    /// A profile that sets <c>bundleSuffixes</c> (Ragnarok Online 3: <c>.bundle</c>) selects by
+    /// suffix instead. Either way the result is only a candidate list: what a file actually holds
+    /// is settled by <see cref="BundleSource.Units"/> sniffing its magic.
     /// </summary>
     public static IEnumerable<string> EnumerateBundlePaths(Profile profile)
     {
+        var suffixes = profile.BundleSuffixes;
         foreach (var root in profile.ResolvedBundleRoots)
         {
             if (!Directory.Exists(root))
@@ -66,7 +70,14 @@ public sealed class ProviderManager(ProfilesConfig config) : IDisposable
             {
                 var name = Path.GetFileName(path);
                 if (name.StartsWith("archive_dependencies", StringComparison.OrdinalIgnoreCase)) continue;
-                if (Path.GetExtension(name).Length != 0) continue;
+                if (suffixes.Count == 0)
+                {
+                    if (Path.GetExtension(name).Length != 0) continue;
+                }
+                else if (!suffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
                 yield return path;
             }
         }
@@ -84,16 +95,30 @@ public sealed class ProviderManager(ProfilesConfig config) : IDisposable
 
         var probe = new AssetsManager { UseQuickLookup = true };
         probe.LoadClassPackage(tpkPath);
+        // Why each candidate was rejected. Silently trying and failing leaves the caller with
+        // "could not auto-detect" and nothing to act on, which is the least useful thing this
+        // can say when a game turns out to wrap or encrypt its bundles.
+        var reasons = new List<string>();
         try
         {
-            foreach (var bundlePath in EnumerateBundlePaths(profile).Take(8))
+            // Take units, not paths: in RO3's tree most files are HPY assets rather than
+            // bundles, so limiting the *paths* scanned could sample nothing loadable at all.
+            var units = EnumerateBundlePaths(profile)
+                .SelectMany(p => BundleSource.Units(p, m => reasons.Add(m)))
+                .Take(8);
+            foreach (var unit in units)
             {
                 BundleFileInstance bundle;
-                try { bundle = probe.LoadBundleFile(bundlePath, true); }
-                catch { continue; }
+                try { bundle = probe.LoadBundleFile(unit.Open(), unit.Label, true); }
+                catch (Exception ex)
+                {
+                    reasons.Add($"{unit.Label}: LOAD {ex.GetType().Name}: {ex.Message}");
+                    continue;
+                }
                 try
                 {
                     var names = bundle.file.GetAllFileNames();
+                    if (names.Count == 0) reasons.Add($"{unit.Label}: bundle holds no files");
                     for (var i = 0; i < names.Count; i++)
                     {
                         if (!bundle.file.IsAssetsFile(i)) continue;
@@ -102,7 +127,11 @@ public sealed class ProviderManager(ProfilesConfig config) : IDisposable
                         if (!string.IsNullOrEmpty(version)) return version;
                     }
                 }
-                catch { /* a broken bundle is not a reason to fail detection */ }
+                catch (Exception ex)
+                {
+                    // a broken bundle is not a reason to fail detection, but it is worth saying
+                    reasons.Add($"{unit.Label}: WALK {ex.GetType().Name}: {ex.Message}");
+                }
                 finally { probe.UnloadBundleFile(bundle); probe.UnloadAllAssetsFiles(true); }
             }
 
@@ -115,10 +144,19 @@ public sealed class ProviderManager(ProfilesConfig config) : IDisposable
                     probe.UnloadAssetsFile(inst);
                     if (!string.IsNullOrEmpty(version)) return version;
                 }
-                catch { /* try the next file */ }
+                catch (Exception ex)
+                {
+                    reasons.Add($"{Path.GetFileName(path)}: {ex.GetType().Name}: {ex.Message}");
+                }
             }
         }
         finally { probe.UnloadAllAssetsFiles(true); }
+
+        if (reasons.Count > 0)
+            throw new UnexException(
+                "could not auto-detect the Unity version. Set the profile's unityVersion field " +
+                "(e.g. \"2022.3.58f1\"). Candidates were rejected because:\n  " +
+                string.Join("\n  ", reasons.Take(10)));
 
         throw new UnexException(
             "could not auto-detect the Unity version from any bundle or serialized file. " +

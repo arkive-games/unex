@@ -32,6 +32,31 @@ public class BundlePathTests
     }
 
     [Fact]
+    public void Bundle_suffixes_select_extensioned_files_instead()
+    {
+        // Ragnarok Online 3 names every bundle <hash>.bundle, so the extensionless rule that
+        // suits V Rising would select nothing at all.
+        var dir = MakeTree(
+            "10167438674d1d06.bundle",
+            "104ad487b5db7b27.bundle",
+            "9309a799437dc3d.bundle.korean",
+            "ro3.manifest",
+            "assetmeta.data",
+            "extensionless");
+
+        var profile = new Profile
+        {
+            DataDir = Path.GetDirectoryName(dir)!,
+            BundleRoots = ["ContentArchives"],
+            BundleSuffixes = [".bundle"],
+        };
+        var got = ProviderManager.EnumerateBundlePaths(profile).Select(Path.GetFileName).Order().ToList();
+
+        Assert.Equal(["10167438674d1d06.bundle", "104ad487b5db7b27.bundle"], got);
+        Directory.Delete(Path.GetDirectoryName(dir)!, true);
+    }
+
+    [Fact]
     public void Missing_bundle_root_throws()
     {
         var profile = new Profile { DataDir = "Z:/absent", BundleRoots = ["ContentArchives"] };
